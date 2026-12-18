@@ -49,12 +49,16 @@ jobs:
       - name: Locate PostgreSQL runtime
         shell: pwsh
         run: |
-          $roots = Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory -ErrorAction SilentlyContinue | Sort-Object { [version]$_.Name } -Descending
-          if (-not $roots) {
+          $root = Join-Path $env:ProgramFiles 'PostgreSQL\17'
+          $binary = Join-Path $root 'bin\postgres.exe'
+          if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
             choco install postgresql17 --no-progress -y
-            $roots = Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory | Sort-Object { [version]$_.Name } -Descending
+            if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL 17 installation failed' }
           }
-          "POSTGRES_ROOT=$($roots[0].FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
+            throw "PostgreSQL 17 runtime not found under $root"
+          }
+          "POSTGRES_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build and smoke-test portable folder
         shell: pwsh
         run: .\windows\build-portable.ps1 -PostgresRoot "$env:POSTGRES_ROOT"
@@ -74,7 +78,8 @@ jobs:
           & (Join-Path $portable 'DiceKeeper.exe') --smoke-test
           if ($LASTEXITCODE -ne 0) { throw "Relocated portable smoke test failed with code $LASTEXITCODE" }
           & (Join-Path $portable 'runtime\postgresql\bin\pg_ctl.exe') status -D (Join-Path $portable 'data\postgresql') *> $null
-          if ($LASTEXITCODE -eq 0) { throw 'Relocated portable PostgreSQL is still running' }
+          if ($LASTEXITCODE -ne 3) { throw "Expected pg_ctl to report a stopped server, got $LASTEXITCODE" }
+          exit 0
       - uses: actions/upload-artifact@v6
         with:
           name: DiceKeeper-Portable-x64

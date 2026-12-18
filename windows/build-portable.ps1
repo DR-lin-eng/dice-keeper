@@ -150,9 +150,11 @@ foreach ($path in @(
 }
 
 & (Join-Path $bundle 'runtime\postgresql\bin\pg_ctl.exe') status -D (Join-Path $bundle 'data\postgresql') *> $null
-if ($LASTEXITCODE -eq 0) {
-  throw 'Portable PostgreSQL is still running after the launcher smoke test'
+if ($LASTEXITCODE -ne 3) {
+  throw "Expected pg_ctl to report a stopped server, got $LASTEXITCODE"
 }
+# A stopped PostgreSQL returns 3. Do not let CI propagate that expected status.
+$global:LASTEXITCODE = 0
 
 Remove-Item -LiteralPath (Join-Path $bundle 'data') -Recurse -Force
 New-Item -ItemType Directory -Force (Join-Path $bundle 'data') | Out-Null
