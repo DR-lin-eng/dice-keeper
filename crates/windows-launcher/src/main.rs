@@ -113,15 +113,10 @@ fn run() -> Result<(), String> {
 
         let mut runtime = PortableRuntime::new(&root, &data_dir)?;
         match start_or_attach_postgres(&root, &data_dir, &config)? {
-            PostgresProcess::Started(child) => runtime.attach_postgres(child)?,
+            PostgresProcess::Starting(ctl) => runtime.wait_for_pg_ctl(ctl)?,
             PostgresProcess::Existing => runtime.manage_existing_postgres(),
         }
-        wait_for_postgres(
-            &root,
-            &config,
-            runtime.postgres.as_mut(),
-            Duration::from_secs(60),
-        )?;
+        wait_for_postgres(&root, &config, Duration::from_secs(60))?;
 
         let server = start_server(&root, &data_dir, &config)?;
         runtime.attach_server(server)?;
@@ -359,7 +354,7 @@ fn postgres_is_running(root: &Path, data_dir: &Path) -> Result<bool, String> {
 }
 
 enum PostgresProcess {
-    Started(Child),
+    Starting(Child),
     Existing,
 }
 
@@ -369,7 +364,7 @@ fn start_or_attach_postgres(
     config: &PortableConfig,
 ) -> Result<PostgresProcess, String> {
     validate_postgres_runtime(root)?;
-    let (initdb, _, _, postgres) = postgres_paths(root);
+    let (initdb, pg_ctl, _, _) = postgres_paths(root);
     let database_dir = data_dir.join("postgresql");
 
     if postgres_is_running(root, data_dir)? {
@@ -398,30 +393,26 @@ fn start_or_attach_postgres(
         }
     }
 
-    let log = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(data_dir.join("postgresql.log"))
-        .map_err(display)?;
-    let error_log = log.try_clone().map_err(display)?;
-    let child = Command::new(postgres)
+    // On Windows pg_ctl starts a restricted server, including when the launcher
+    // itself was opened from an elevated terminal. Only the numeric port varies.
+    let ctl = Command::new(pg_ctl)
+        .current_dir(root)
+        .arg("start")
         .arg("-D")
         .arg(&database_dir)
-        .arg("-p")
-        .arg(config.postgres_port.to_string())
-        .arg("-h")
-        .arg("127.0.0.1")
-        .stdout(Stdio::from(log))
-        .stderr(Stdio::from(error_log))
+        .arg("-l")
+        .arg(data_dir.join("postgresql.log"))
+        .arg("-o")
+        .arg(format!("-h 127.0.0.1 -p {}", config.postgres_port))
+        .args(["-w", "-t", "60"])
         .spawn()
         .map_err(display)?;
-    Ok(PostgresProcess::Started(child))
+    Ok(PostgresProcess::Starting(ctl))
 }
 
 fn wait_for_postgres(
     root: &Path,
     config: &PortableConfig,
-    mut child: Option<&mut Child>,
     timeout: Duration,
 ) -> Result<(), String> {
     let (_, _, pg_isready, _) = postgres_paths(root);
@@ -441,13 +432,6 @@ fn wait_for_postgres(
             .is_ok_and(|status| status.success());
         if ready {
             return Ok(());
-        }
-        if let Some(process) = child.as_deref_mut() {
-            if let Some(status) = process.try_wait().map_err(display)? {
-                return Err(format!(
-                    "portable PostgreSQL exited during startup with {status}; inspect data/postgresql.log"
-                ));
-            }
         }
         thread::sleep(Duration::from_millis(500));
     }
@@ -801,7 +785,6 @@ struct PortableRuntime {
     connector: Option<Child>,
     connector_qrcode_watcher: Option<personal_qq::QrcodeWatcher>,
     connector_start_gate: Option<PathBuf>,
-    postgres: Option<Child>,
     postgres_managed: bool,
     server: Option<Child>,
     shutdown_complete: bool,
@@ -818,16 +801,20 @@ impl PortableRuntime {
             connector: None,
             connector_qrcode_watcher: None,
             connector_start_gate: None,
-            postgres: None,
             postgres_managed: false,
             server: None,
             shutdown_complete: false,
         })
     }
 
-    fn attach_postgres(&mut self, mut child: Child) -> Result<(), String> {
-        self.job.assign(&mut child)?;
-        self.postgres = Some(child);
+    fn wait_for_pg_ctl(&mut self, mut ctl: Child) -> Result<(), String> {
+        self.job.assign(&mut ctl)?;
+        let status = ctl.wait().map_err(display)?;
+        if !status.success() {
+            return Err(format!(
+                "pg_ctl start failed with {status}; inspect data/postgresql.log"
+            ));
+        }
         self.postgres_managed = true;
         Ok(())
     }
@@ -955,14 +942,7 @@ impl PortableRuntime {
                 .status()
                 .map_err(display)?;
             if !status.success() {
-                if let Some(postgres) = self.postgres.as_mut() {
-                    let _ = postgres.kill();
-                    let _ = postgres.wait();
-                }
                 return Err("portable PostgreSQL did not stop cleanly".into());
-            }
-            if let Some(mut postgres) = self.postgres.take() {
-                postgres.wait().map_err(display)?;
             }
             self.postgres_managed = false;
         }
