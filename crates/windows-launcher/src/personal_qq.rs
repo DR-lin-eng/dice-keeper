@@ -1167,11 +1167,7 @@ fn latest_release(data_dir: &Path) -> Result<NapcatRelease, String> {
     let cached = cache_dir.join("napcat-latest-release.json");
     let cache_is_fresh = fs::metadata(&cached)
         .and_then(|metadata| metadata.modified())
-        .and_then(|modified| {
-            modified
-                .elapsed()
-                .map_err(|error| io::Error::new(io::ErrorKind::Other, error))
-        })
+        .and_then(|modified| modified.elapsed().map_err(io::Error::other))
         .is_ok_and(|age| age <= RELEASE_CACHE_MAX_AGE);
     if cache_is_fresh {
         if let Ok(release) = load_release_metadata(&cached) {

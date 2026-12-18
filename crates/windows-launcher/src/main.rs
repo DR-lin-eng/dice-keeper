@@ -284,6 +284,7 @@ fn acquire_instance_lock(data_dir: &Path) -> io::Result<File> {
 
     OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .share_mode(0)
