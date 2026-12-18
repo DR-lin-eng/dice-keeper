@@ -1,0 +1,208 @@
+name: dice-keeper
+services:
+  managed-secrets:
+    profiles: [runtime, onebot, managed-qq]
+    image: alpine:3.21
+    network_mode: none
+    environment:
+      DICE_MANAGED_SECRET_DIR: /run/dice-secrets
+    volumes:
+      - managed-qq-secrets:/run/dice-secrets
+      - ./scripts/init-managed-qq-secrets.sh:/opt/dice-keeper/init-managed-qq-secrets.sh:ro
+    command: ["/bin/sh", "/opt/dice-keeper/init-managed-qq-secrets.sh"]
+    restart: "no"
+
+  postgres:
+    profiles: [runtime]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: dice
+      POSTGRES_USER: dice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dice -d dice"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    networks: [internal]
+
+  postgres-test:
+    profiles: [test]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: dice_test
+      POSTGRES_USER: dice_test
+      POSTGRES_PASSWORD: dice_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dice_test -d dice_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+
+  app:
+    profiles: [runtime]
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: postgres://dice:${POSTGRES_PASSWORD:-}@postgres:5432/dice
+      DICE_BIND: 0.0.0.0:8080
+      DICE_PUBLIC_URL: ${DICE_PUBLIC_URL:-http://localhost:8080}
+      DICE_REQUIRE_SECURE_SECRETS: ${DICE_REQUIRE_SECURE_SECRETS:-true}
+      DICE_SESSION_SECRET: ${DICE_SESSION_SECRET:-}
+      DICE_MASTER_KEY: ${DICE_MASTER_KEY:-}
+      ONEBOT_ACCESS_TOKEN: ${ONEBOT_ACCESS_TOKEN:-}
+      ONEBOT_ACCESS_TOKEN_FILE: /run/dice-secrets/onebot-token
+      NAPCAT_WEBUI_URLS: ${NAPCAT_WEBUI_URLS:-1=${NAPCAT_WEBUI_URL:-http://napcat:6099},2=http://napcat-2:6099}
+      NAPCAT_WEBUI_URL: ${NAPCAT_WEBUI_URL:-http://napcat:6099}
+      NAPCAT_WEBUI_TOKEN: ${NAPCAT_WEBUI_TOKEN:-}
+      NAPCAT_WEBUI_TOKEN_FILE: /run/dice-secrets/napcat-webui-token
+      NAPCAT_REVERSE_WS_BASE_URL: ${NAPCAT_REVERSE_WS_BASE_URL:-ws://app:8080/integrations/onebot/v11/ws}
+      NAPCAT_COMPONENT_VERSION: ${NAPCAT_IMAGE_TAG:-v4.18.13}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "${DICE_HOST_BIND:-127.0.0.1}:${DICE_PORT:-8080}:8080"
+    depends_on:
+      managed-secrets:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    volumes:
+      - managed-qq-secrets:/run/dice-secrets:ro
+    restart: unless-stopped
+    networks: [internal]
+
+  napcat:
+    profiles: [runtime, onebot, managed-qq]
+    image: ${NAPCAT_IMAGE_REPOSITORY:-mlikiowa/napcat-docker}:${NAPCAT_IMAGE_TAG:-v4.18.13}
+    entrypoint: ["bash", "/opt/dice-keeper/napcat-managed-entrypoint.sh"]
+    hostname: ${NAPCAT_HOSTNAME:-qq-client}
+    mac_address: ${NAPCAT_MAC_ADDRESS:-02:42:ac:11:00:02}
+    environment:
+      NAPCAT_UID: ${NAPCAT_UID:-1000}
+      NAPCAT_GID: ${NAPCAT_GID:-1000}
+      ACCOUNT: ${NAPCAT_QQ_ACCOUNT:-}
+      ONEBOT_ACCESS_TOKEN: ${ONEBOT_ACCESS_TOKEN:-}
+      ONEBOT_ACCESS_TOKEN_FILE: /run/dice-secrets/onebot-token
+      NAPCAT_WEBUI_TOKEN: ${NAPCAT_WEBUI_TOKEN:-}
+      NAPCAT_WEBUI_TOKEN_FILE: /run/dice-secrets/napcat-webui-token
+      NAPCAT_REVERSE_WS_URL: ws://app:8080/integrations/onebot/v11/ws?managed=1&slot=1
+    expose:
+      - "6099"
+    volumes:
+      - napcat-qq:/app/.config/QQ
+      - napcat-config:/app/napcat/config
+      - managed-qq-secrets:/run/dice-secrets:ro
+      - ./scripts/napcat-managed-entrypoint.sh:/opt/dice-keeper/napcat-managed-entrypoint.sh:ro
+      - ./scripts/napcat-managed-config.sh:/opt/dice-keeper/napcat-managed-config.sh:ro
+    restart: unless-stopped
+    depends_on:
+      managed-secrets:
+        condition: service_completed_successfully
+    networks: [internal]
+
+  napcat-2:
+    profiles: [runtime, onebot, managed-qq]
+    image: ${NAPCAT_IMAGE_REPOSITORY:-mlikiowa/napcat-docker}:${NAPCAT_IMAGE_TAG:-v4.18.13}
+    entrypoint: ["bash", "/opt/dice-keeper/napcat-managed-entrypoint.sh"]
+    hostname: ${NAPCAT_HOSTNAME_2:-qq-client-2}
+    mac_address: ${NAPCAT_MAC_ADDRESS_2:-02:42:ac:11:00:03}
+    environment:
+      NAPCAT_UID: ${NAPCAT_UID:-1000}
+      NAPCAT_GID: ${NAPCAT_GID:-1000}
+      ACCOUNT: ${NAPCAT_QQ_ACCOUNT_2:-}
+      ONEBOT_ACCESS_TOKEN: ${ONEBOT_ACCESS_TOKEN:-}
+      ONEBOT_ACCESS_TOKEN_FILE: /run/dice-secrets/onebot-token
+      NAPCAT_WEBUI_TOKEN: ${NAPCAT_WEBUI_TOKEN:-}
+      NAPCAT_WEBUI_TOKEN_FILE: /run/dice-secrets/napcat-webui-token
+      NAPCAT_REVERSE_WS_URL: ws://app:8080/integrations/onebot/v11/ws?managed=1&slot=2
+    expose:
+      - "6099"
+    volumes:
+      - napcat-qq-2:/app/.config/QQ
+      - napcat-config-2:/app/napcat/config
+      - managed-qq-secrets:/run/dice-secrets:ro
+      - ./scripts/napcat-managed-entrypoint.sh:/opt/dice-keeper/napcat-managed-entrypoint.sh:ro
+      - ./scripts/napcat-managed-config.sh:/opt/dice-keeper/napcat-managed-config.sh:ro
+    restart: unless-stopped
+    depends_on:
+      managed-secrets:
+        condition: service_completed_successfully
+    networks: [internal]
+
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    environment:
+      DATABASE_URL: postgres://dice_test:dice_test@postgres-test:5432/dice_test
+      DICE_BIND: 127.0.0.1:8080
+      DICE_PUBLIC_URL: http://127.0.0.1:8080
+      DICE_SESSION_SECRET: test-session-secret-with-more-than-32-chars
+      DICE_MASTER_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      ONEBOT_ACCESS_TOKEN: test-onebot-token-with-high-entropy
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:8080
+      E2E_OWNER_USERNAME: keeper
+      E2E_OWNER_PASSWORD: correct-horse-battery-staple
+      RUST_LOG: warn
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      ai-mock:
+        condition: service_healthy
+      qq-mock:
+        condition: service_healthy
+    init: true
+    networks: [internal]
+    volumes:
+      - test-artifacts:/workspace/frontend/test-results
+      - test-cargo-registry:/usr/local/cargo/registry
+      - test-cargo-target:/workspace/target
+
+  ai-mock:
+    profiles: [test]
+    image: node:22-alpine
+    command: ["node", "/mocks/mock-ai.mjs"]
+    volumes:
+      - ./scripts:/mocks:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8091/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    networks: [internal]
+
+  qq-mock:
+    profiles: [test]
+    image: node:22-alpine
+    command: ["node", "/mocks/mock-qq.mjs"]
+    volumes:
+      - ./scripts:/mocks:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8092/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  napcat-qq:
+  napcat-config:
+  napcat-qq-2:
+  napcat-config-2:
+  managed-qq-secrets:
+  test-artifacts:
+  test-cargo-registry:
+  test-cargo-target:

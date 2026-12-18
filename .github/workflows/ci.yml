@@ -1,0 +1,81 @@
+name: CI
+on:
+  push:
+    paths-ignore: ['site/**', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'docs/GUIDE.md', 'docs/operations.md', '.github/workflows/pages.yml']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - run: sh scripts/test-init-env.sh
+      - run: docker compose --profile test up --build --abort-on-container-exit --exit-code-from test
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - run: docker buildx build --target runtime --load --tag dice-keeper:ci .
+  windows-portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.88.0
+          components: clippy,rustfmt
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: cargo test --locked --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo build --locked --release -p dice-server -p dice-windows-launcher
+      - name: Locate PostgreSQL runtime
+        shell: pwsh
+        run: |
+          $roots = Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory -ErrorAction SilentlyContinue | Sort-Object { [version]$_.Name } -Descending
+          if (-not $roots) {
+            choco install postgresql17 --no-progress -y
+            $roots = Get-ChildItem 'C:\Program Files\PostgreSQL' -Directory | Sort-Object { [version]$_.Name } -Descending
+          }
+          "POSTGRES_ROOT=$($roots[0].FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Build and smoke-test portable folder
+        shell: pwsh
+        run: .\windows\build-portable.ps1 -PostgresRoot "$env:POSTGRES_ROOT"
+      - name: Smoke-test relocated release ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Test-Path variable:PSNativeCommandUseErrorActionPreference) {
+            $PSNativeCommandUseErrorActionPreference = $false
+          }
+          $testRoot = Join-Path $env:RUNNER_TEMP '骰娘 Dice Keeper portable smoke'
+          if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
+          Expand-Archive -LiteralPath '.\dist\DiceKeeper-Portable-x64.zip' -DestinationPath $testRoot
+          $portable = Join-Path $testRoot 'DiceKeeper-Portable-x64'
+          $env:DICE_PORTABLE_NO_BROWSER = '1'
+          $env:DICE_PORTABLE_SKIP_QQ = '1'
+          & (Join-Path $portable 'DiceKeeper.exe') --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "Relocated portable smoke test failed with code $LASTEXITCODE" }
+          & (Join-Path $portable 'runtime\postgresql\bin\pg_ctl.exe') status -D (Join-Path $portable 'data\postgresql') *> $null
+          if ($LASTEXITCODE -eq 0) { throw 'Relocated portable PostgreSQL is still running' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: DiceKeeper-Portable-x64
+          path: dist/DiceKeeper-Portable-x64.zip

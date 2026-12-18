@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.xlsx binary
+# SQLx persists a checksum of the original migration bytes, including final newlines.
+migrations/*.sql text eol=lf whitespace=-blank-at-eof

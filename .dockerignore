@@ -1,0 +1,26 @@
+# Only send build inputs. Never send the working tree, live data or backups.
+**
+!Cargo.toml
+!Cargo.lock
+!rustfmt.toml
+!.cargo/config.toml
+!crates/**/Cargo.toml
+!crates/**/src/**/*.rs
+!crates/**/tests/**/*.rs
+!crates/**/build.rs
+!migrations/*.sql
+!docs/BOT_COMMANDS.md
+!scripts/*.sh
+!scripts/*.mjs
+!frontend/package*.json
+!frontend/tsconfig*.json
+!frontend/*.ts
+!frontend/index.html
+!frontend/public/downloads/DiceKeeper-COC7-Character-Sheet.xlsx
+!frontend/src/**/*.ts
+!frontend/src/**/*.tsx
+!frontend/src/**/*.css
+!frontend/tests/**/*.ts
+**/.env*
+**/.DS_Store
+**/._*

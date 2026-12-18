@@ -1,0 +1,38 @@
+[package]
+name = "dice-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+argon2.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+dice-application = { path = "../application" }
+dice-domain = { path = "../domain" }
+dice-infrastructure = { path = "../infrastructure" }
+futures-util.workspace = true
+http.workspace = true
+qrcode.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+reqwest.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

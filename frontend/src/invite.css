@@ -1,0 +1,24 @@
+.invite-result {
+  display: flex;
+  gap: 7px;
+  padding-top: 14px;
+}
+
+.invite-result input {
+  min-width: 0;
+  flex: 1;
+  height: 36px;
+  border: 1px solid #cfd4d6;
+  border-radius: 5px;
+  padding: 0 9px;
+  font-size: 10px;
+}
+
+.invite-group {
+  margin: 12px 0;
+}
+
+.invite-group select {
+  width: 100%;
+  min-width: 0;
+}
