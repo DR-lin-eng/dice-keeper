@@ -61,7 +61,13 @@ jobs:
           "POSTGRES_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build and smoke-test portable folder
         shell: pwsh
-        run: .\windows\build-portable.ps1 -PostgresRoot "$env:POSTGRES_ROOT"
+        run: |
+          # initdb drops administrator group access. Work under the runner's own profile.
+          $out = Join-Path $env:LOCALAPPDATA "DiceKeeper-build-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          .\windows\build-portable.ps1 -PostgresRoot $env:POSTGRES_ROOT -OutputRoot $out
+          New-Item -ItemType Directory -Force '.\dist' | Out-Null
+          Copy-Item -LiteralPath (Join-Path $out 'DiceKeeper-Portable-x64.zip') -Destination '.\dist'
+          exit 0
       - name: Smoke-test relocated release ZIP
         shell: pwsh
         run: |
@@ -69,15 +75,18 @@ jobs:
           if (Test-Path variable:PSNativeCommandUseErrorActionPreference) {
             $PSNativeCommandUseErrorActionPreference = $false
           }
-          $testRoot = Join-Path $env:RUNNER_TEMP '骰娘 Dice Keeper portable smoke'
-          if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
+          $testRoot = Join-Path $env:LOCALAPPDATA "骰娘 Dice Keeper portable smoke $env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           Expand-Archive -LiteralPath '.\dist\DiceKeeper-Portable-x64.zip' -DestinationPath $testRoot
           $portable = Join-Path $testRoot 'DiceKeeper-Portable-x64'
           $env:DICE_PORTABLE_NO_BROWSER = '1'
           $env:DICE_PORTABLE_SKIP_QQ = '1'
           & (Join-Path $portable 'DiceKeeper.exe') --smoke-test
           if ($LASTEXITCODE -ne 0) { throw "Relocated portable smoke test failed with code $LASTEXITCODE" }
-          & (Join-Path $portable 'runtime\postgresql\bin\pg_ctl.exe') status -D (Join-Path $portable 'data\postgresql') *> $null
+          if (Test-Path -LiteralPath (Join-Path $portable 'data\postgresql\postmaster.pid')) {
+            throw 'Relocated database still has a running server pid file'
+          }
+          $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($portable).ShortPath
+          & (Join-Path $short 'runtime\postgresql\bin\pg_ctl.exe') status -D (Join-Path $short 'data\postgresql') *> $null
           if ($LASTEXITCODE -ne 3) { throw "Expected pg_ctl to report a stopped server, got $LASTEXITCODE" }
           exit 0
       - uses: actions/upload-artifact@v6

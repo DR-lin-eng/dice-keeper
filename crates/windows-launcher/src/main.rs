@@ -83,6 +83,7 @@ fn run() -> Result<(), String> {
             .parent()
             .ok_or_else(|| "cannot find the portable directory".to_owned())?
             .to_path_buf();
+        let root = portable_runtime_path(root);
         let data_dir = root.join("data");
         fs::create_dir_all(&data_dir).map_err(display)?;
         let mut config = load_or_create_config(&data_dir)?;
@@ -276,6 +277,29 @@ fn choose_port(current: u16, fallback: std::ops::RangeInclusive<u16>) -> Result<
         .into_iter()
         .find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok())
         .ok_or_else(|| "no local port is available".to_owned())
+}
+
+// PostgreSQL tools may use the system ANSI code page for command-line paths.
+// Use the same directory's ASCII alias when one is available on this volume.
+#[cfg(target_os = "windows")]
+fn portable_runtime_path(root: PathBuf) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    if root.as_os_str().as_encoded_bytes().is_ascii() {
+        return root;
+    }
+    let path: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+    let mut short = vec![0u16; 32768];
+    // SAFETY: path is NUL-terminated, and the separate writable buffer has
+    // exactly the capacity in UTF-16 code units supplied to the API.
+    let len = unsafe { GetShortPathNameW(path.as_ptr(), short.as_mut_ptr(), short.len() as u32) }
+        as usize;
+    if len > 0 && len < short.len() && short[..len].iter().all(|ch| *ch < 128) {
+        return PathBuf::from(OsString::from_wide(&short[..len]));
+    }
+    root
 }
 
 #[cfg(target_os = "windows")]
