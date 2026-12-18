@@ -2,7 +2,7 @@
 
 自托管的 QQ 跑团骰娘和 KP 工作台。玩家在群里掷骰、车卡和抽牌，主持人在浏览器里管理团聊、人物卡、线索、NPC 和数值变更。
 
-[安装与操作指南](docs/GUIDE.md) · [命令手册](docs/BOT_COMMANDS.md) · [部署与备份](docs/operations.md) · [Windows 便携版](windows/README.md) · [资料库分享](docs/LIBRARY_SHARING.md)
+[**项目主页与试骰**](https://dr-lin-eng.github.io/dice-keeper/) · [操作指南](https://dr-lin-eng.github.io/dice-keeper/guide.html) · [命令手册](https://dr-lin-eng.github.io/dice-keeper/commands.html) · [Windows 便携版](windows/README.md) · [资料库](https://dr-lin-eng.github.io/dice-keeper/library.html) · [部署运维](https://dr-lin-eng.github.io/dice-keeper/operations.html)
 
 ## 第一次启动
 
@@ -55,7 +55,8 @@ docker compose --profile runtime ps -a
 | `frontend` | React、TypeScript 和 Vite 工作台 |
 | `migrations` | SQLx 管理的 PostgreSQL 迁移 |
 | `crates/windows-launcher`、`windows` | 便携启动器、打包与验收 |
-| `docs`、`scripts` | 用户手册、运维与自动化测试 |
+| `docs`、`site` | [操作指南](docs/GUIDE.md)、[机器人命令](docs/BOT_COMMANDS.md)、[备份与恢复](docs/operations.md)、[资料分享](docs/LIBRARY_SHARING.md)和 Pages 静态站 |
+| `scripts` | 配置初始化、模拟服务与自动化测试 |
 
 ## 验证与贡献
 

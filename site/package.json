@@ -1,0 +1,11 @@
+{
+  "name": "dice-keeper-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "markdown-it": "14.3.4"
+  }
+}
