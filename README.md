@@ -6,17 +6,20 @@
 
 ## 第一次启动
 
-准备 Docker Compose、Git、OpenSSL 和 `sh`，从干净的目录开始。宿主机无需安装 Rust 或 Node.js。
+[GitHub Actions](https://github.com/DR-lin-eng/dice-keeper/actions/workflows/ci.yml) 编译并测试 Linux AMD64 和 ARM64 镜像，发布至 [GHCR](https://github.com/DR-lin-eng/dice-keeper/pkgs/container/dice-keeper)。部署端只需 Docker Compose、Git、OpenSSL 和 `sh`，无需本地编译。
 
 ```bash
 git clone https://github.com/DR-lin-eng/dice-keeper.git
 cd dice-keeper
 sh scripts/init-env.sh
-docker compose --profile runtime up -d --build app
+docker compose --profile runtime pull app
+docker compose --profile runtime up -d --no-build app
 docker compose --profile runtime ps -a
 ```
 
 等待应用健康后，打开 [http://localhost:8080](http://localhost:8080)，先在本机创建站点所有者。脚本生成的 `.env` 包含数据库密码、会话密钥和加密主密钥，请加密备份。已有实例保留原配置。手工设置时请参考 [.env.example](.env.example)，换掉全部占位值。
+
+默认镜像是 `ghcr.io/dr-lin-eng/dice-keeper:latest`。如需固定提交、使用镜像代理或从 Actions 导入镜像包，请看[镜像版本与离线导入](docs/operations.md#镜像版本与离线导入)。
 
 这里先启动工作台、数据库和密钥初始化服务。可以直接按[演练步骤](docs/GUIDE.md#首次登录与演练)创建虚构群和人物卡，无需 QQ 或 AI 凭据。
 
@@ -25,7 +28,7 @@ docker compose --profile runtime ps -a
 | 接入方式 | 操作 |
 | --- | --- |
 | QQ 官方机器人 | 在“群与机器人”添加 AppID 和 ClientSecret，在测试群 @ 机器人发送 `.help`，再同步已观察群 |
-| 个人 QQ 账号 | Docker 用户用 `docker compose --profile runtime up -d --build` 加载两个托管槽位，Windows 用户先安装桌面版 QQ。确认第三方组件风险后在自己的工作台扫码 |
+| 个人 QQ 账号 | Docker 用户用 `docker compose --profile runtime up -d --no-build` 加载两个托管槽位，Windows 用户先安装桌面版 QQ。确认第三方组件风险后在自己的工作台扫码 |
 | 外部 OneBot 11 | 配置独立 Token，预先登记机器人 `self_id`，使用[带认证的反向 WebSocket](docs/GUIDE.md#外部-onebot-11) |
 
 托管扫码依赖第三方组件，可能受到版本兼容和账号风控影响。请先了解各组件使用条款。不要对公网开放 6099、数据库或未完成首设的工作台。

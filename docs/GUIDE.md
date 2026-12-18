@@ -15,15 +15,18 @@
 
 ## Docker 部署
 
-准备 Git、Docker、Docker Compose、OpenSSL 和兼容 `sh` 的终端。macOS、Linux 或带 Docker 集成的 WSL 可以直接执行。首次启动需要从网络拉取镜像和依赖，Rust 发布版编译可能耗时较长。
+准备 Git、Docker、Docker Compose、OpenSSL 和兼容 `sh` 的终端。macOS、Linux 或带 Docker 集成的 WSL 可以直接执行。GitHub Actions 已为 Linux AMD64 和 ARM64 编译工作台镜像。Compose 根据主机架构拉取对应版本，部署端无需 Rust、Node.js 或编译工具。
 
 ```bash
 git clone https://github.com/DR-lin-eng/dice-keeper.git
 cd dice-keeper
 docker compose version
 sh scripts/init-env.sh
-docker compose --profile runtime up -d --build app
+docker compose --profile runtime pull app
+docker compose --profile runtime up -d --no-build app
 ```
+
+默认拉取 `ghcr.io/dr-lin-eng/dice-keeper:latest`。需要固定版本或无法访问 GHCR 时，参阅[镜像版本与离线导入](operations.md#镜像版本与离线导入)。
 
 这里指定 `app`，Compose 会带起 PostgreSQL 和一次性密钥初始化容器。只体验网页或连接 QQ 官方机器人时，用这一条即可。初始化脚本会用随机值生成数据库密码、会话密钥和加密主密钥，拒绝覆盖已有 `.env`。把它加密备份到仓库以外。
 
@@ -74,7 +77,7 @@ ssh -N -L 8080:127.0.0.1:8080 your-user@your-server
 该方式使用第三方兼容组件，存在账号限制和版本不兼容风险。先核对组件使用条款，建议使用专用测试账号。首次在 Docker 启用时，在项目目录执行以下命令启动两个隔离槽位。
 
 ```bash
-docker compose --profile runtime up -d --build
+docker compose --profile runtime up -d --no-build
 docker compose --profile runtime ps
 ```
 

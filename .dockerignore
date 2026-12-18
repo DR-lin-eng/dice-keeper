@@ -1,5 +1,6 @@
 # Only send build inputs. Never send the working tree, live data or backups.
 **
+!LICENSE
 !Cargo.toml
 !Cargo.lock
 !rustfmt.toml

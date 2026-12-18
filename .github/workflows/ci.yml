@@ -16,16 +16,117 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - run: sh scripts/test-init-env.sh
       - run: docker compose --profile test up --build --abort-on-container-exit --exit-code-from test
+
   runtime:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
     runs-on: ${{ matrix.runner }}
+    env:
+      DICE_IMAGE: dice-keeper:linux-${{ matrix.arch }}
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v4
-      - run: docker buildx build --target runtime --load --tag dice-keeper:ci .
+      - name: Build the runtime image on its native platform
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: ${{ env.DICE_IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          cache-from: type=gha,scope=dice-runtime-${{ matrix.arch }}
+          cache-to: type=gha,scope=dice-runtime-${{ matrix.arch }},mode=max
+      - name: Start this image with PostgreSQL and verify the workspace
+        run: |
+          set -euo pipefail
+          sh scripts/init-env.sh
+          docker compose --profile runtime up -d --no-build app
+          test "$(docker inspect --format '{{.Image}}' "$(docker compose --profile runtime ps -q app)")" = "$(docker image inspect --format '{{.Id}}' "$DICE_IMAGE")"
+          curl -fsS --retry 24 --retry-all-errors --retry-delay 2 http://127.0.0.1:8080/api/v1/health/ready | jq -e '.status == "ready"'
+          curl -fsS http://127.0.0.1:8080/ | grep -F '夜骰'
+      - name: Export the tested image for offline deployment and publication
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          archive="${DICE_IMAGE/:/-}.tar.gz"
+          docker image save "$DICE_IMAGE" | gzip -1 > "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v6
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: dice-keeper-linux-${{ matrix.arch }}
+          path: dice-keeper-linux-${{ matrix.arch }}.tar.gz*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: Publish multi-platform image to GHCR
+    needs: [docker-test, runtime]
+    if: github.repository == 'DR-lin-eng/dice-keeper' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: dice-keeper-ghcr
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/dr-lin-eng/dice-keeper
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dice-keeper-linux-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4
+      - name: Verify both image archives
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            archive="dice-keeper-linux-$arch.tar.gz"
+            sha256sum --check "$archive.sha256"
+            docker image load --input "$archive"
+            docker image inspect "dice-keeper:linux-$arch" | jq -e --arg arch "$arch" --arg sha "$GITHUB_SHA" '
+              .[0] | .Os == "linux" and .Architecture == $arch and .Config.Labels["org.opencontainers.image.revision"] == $sha'
+          done
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish and verify the commit manifest before updating latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ref="$IMAGE:sha-$GITHUB_SHA"
+          for arch in amd64 arm64; do
+            docker tag "dice-keeper:linux-$arch" "$ref-$arch"
+            docker push "$ref-$arch"
+          done
+          docker buildx imagetools create -t "$ref" "$ref-amd64" "$ref-arm64"
+          docker buildx imagetools inspect "$ref" --raw | jq -e '
+            [.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          docker buildx imagetools inspect "$ref" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" ]; then
+            docker buildx imagetools create --tag "$IMAGE:latest" "$ref"
+            docker buildx imagetools inspect "$IMAGE:latest" --raw > latest.json
+            docker buildx imagetools inspect "$ref" --raw | cmp - latest.json
+          else
+            echo "main moved. Keeping the commit tag without changing latest." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   windows-portable:
     runs-on: windows-latest
     steps:

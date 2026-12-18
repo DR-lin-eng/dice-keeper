@@ -47,9 +47,7 @@ services:
 
   app:
     profiles: [runtime]
-    build:
-      context: .
-      target: runtime
+    image: ${DICE_IMAGE:-ghcr.io/dr-lin-eng/dice-keeper:latest}
     environment:
       DATABASE_URL: postgres://dice:${POSTGRES_PASSWORD:-}@postgres:5432/dice
       DICE_BIND: 0.0.0.0:8080

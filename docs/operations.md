@@ -10,6 +10,7 @@
 
 | 变量 | 用途 |
 | --- | --- |
+| `DICE_IMAGE` | 工作台完整镜像引用，默认 `ghcr.io/dr-lin-eng/dice-keeper:latest`，可改为固定版本、摘要或自有镜像地址 |
 | `POSTGRES_PASSWORD` | Compose 同时用于 PostgreSQL 初始化和应用连接串，建议使用随机十六进制值 |
 | `DATABASE_URL` | 独立启动服务时的 PostgreSQL 连接串。Compose 自动用上述口令组装 |
 | `DICE_HOST_BIND`、`DICE_PORT` | 主机侧映射，默认 `127.0.0.1:8080`。容器内 `DICE_BIND` 固定为 `0.0.0.0:8080` |
@@ -31,7 +32,8 @@
 ## 启动与重启
 
 ```bash
-docker compose --profile runtime up -d --build app
+docker compose --profile runtime pull app
+docker compose --profile runtime up -d --no-build app
 docker compose --profile runtime ps -a
 curl -fsS http://localhost:8080/api/v1/health/ready
 ```
@@ -40,12 +42,28 @@ curl -fsS http://localhost:8080/api/v1/health/ready
 `docker compose --profile runtime restart app`。更改 `.env` 后用
 `docker compose --profile runtime up -d app` 让 Compose 重新创建服务。需要托管扫码时按下一节启动全套服务。
 
+## 镜像版本与离线导入
+
+[GitHub Actions](https://github.com/DR-lin-eng/dice-keeper/actions/workflows/ci.yml) 在 Linux AMD64 与 ARM64 机器上分别编译前后端并启动验证。完整 Docker 测试和两个架构的镜像验证都成功后，工作流会将镜像发布到 [GHCR](https://github.com/DR-lin-eng/dice-keeper/pkgs/container/dice-keeper)。只有工作台镜像由夜骰构建。PostgreSQL、Alpine 和可选 NapCat 使用各自的上游镜像。
+
+- **跟随主线** 时保留 `DICE_IMAGE=ghcr.io/dr-lin-eng/dice-keeper:latest`。首次安装与更新先执行 `docker compose --profile runtime pull app`，拉取成功后再启动。
+- **固定版本** 时从成功的 CI 运行获取完整的 40 位提交号，将 `.env` 中的 `DICE_IMAGE` 设为 `ghcr.io/dr-lin-eng/dice-keeper:sha-<完整提交号>`。也可以用发布任务摘要里的多架构清单摘要，格式为 `ghcr.io/dr-lin-eng/dice-keeper@sha256:<摘要>`。使用自己的镜像代理时填写完整路径。
+- **导入 Actions 镜像包** 时，登录 GitHub，选择 `main` 分支成功的 CI 运行。按服务器架构从 Artifacts 下载 `dice-keeper-linux-amd64` 或 `dice-keeper-linux-arm64`，解压外层 ZIP，将其中的压缩镜像和校验文件放在项目目录下。以下以 AMD64 为例，ARM64 请将命令里的 `amd64` 全部改为 `arm64`。
+
+```bash
+sha256sum -c dice-keeper-linux-amd64.tar.gz.sha256
+docker load -i dice-keeper-linux-amd64.tar.gz
+DICE_IMAGE=dice-keeper:linux-amd64 docker compose --profile runtime up -d --no-build app
+```
+
+确认校验通过后再导入。macOS 可用 `shasum -a 256 -c` 校验。将 `DICE_IMAGE=dice-keeper:linux-amd64` 写入 `.env` 可以保留该选择。使用本地镜像包时跳过 `pull app`，更新时重新下载和导入。完全离线的服务器还应提前导入 `postgres:17-alpine`、`alpine:3.21` 和需要的扫码镜像。保留仓库中的 `compose.yml`、`scripts` 与私有 `.env`，它们用于运行时配置。
+
 ## Docker 托管 QQ账号
 
 Docker 部署的 `runtime` profile 默认准备两个相互隔离的 QQ账号槽位：
 
 ```bash
-docker compose --profile runtime up -d --build
+docker compose --profile runtime up -d --no-build
 ```
 
 首次启动时，`managed-secrets` 一次性容器会生成两个互不相同的 64 字符随机 Token，保存到
@@ -198,12 +216,14 @@ docker compose --profile runtime exec -T postgres pg_restore -l < "$backup_dir/d
 
 ```bash
 git rev-parse HEAD
+docker image inspect --format '{{json .RepoDigests}}' "$(docker inspect --format '{{.Image}}' "$(docker compose --profile runtime ps -q app)")"
 git pull --ff-only
-docker compose --profile runtime up -d --build app
+docker compose --profile runtime pull app
+docker compose --profile runtime up -d --no-build app
 docker compose --profile runtime ps -a
 ```
 
-托管扫码部署升级时去掉最后的服务名 `app`，一起更新连接器。验证就绪接口、登录、群列表、人物卡和测试群收发。若需回退到迁移前版本，先停止写入，在隔离目录和新的 Compose 项目名下配合旧提交、升级前备份及原密钥还原验证。将升级后新增数据另外保留，确认差异再切换。不要让旧程序直接操作不兼容的新库。
+使用固定镜像时先更新 `DICE_IMAGE`，再执行拉取和启动命令。托管扫码部署若要一起更新连接器，去掉拉取和启动命令最后的服务名 `app`。验证就绪接口、登录、群列表、人物卡和测试群收发。若需回退到迁移前版本，先停止写入，在隔离目录和新的 Compose 项目名下配合旧提交、升级前备份及原密钥还原验证。将升级后新增数据另外保留，确认差异再切换。不要让旧程序直接操作不兼容的新库。
 
 ## 权限
 

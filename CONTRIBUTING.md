@@ -22,6 +22,17 @@ npm --prefix frontend run test
 npm --prefix frontend run build
 ```
 
+## Docker 镜像构建
+
+CI 的 `runtime` 矩阵在 AMD64 和 ARM64 原生运行器上使用 Docker Buildx 构建 `runtime` 阶段，并用全新配置和数据库启动每个镜像。来自主仓库 `main` 的推送或手动运行才能发布到 GHCR。拉取请求只做验证，没有包写入权限。构建、启动或 Docker 全套测试失败时不会更新 `latest`。只有发布任务获得 `packages: write`，无需配置个人令牌。
+
+运行环境默认拉取预编译镜像。开发调试时可显式构建本机版本并覆盖镜像名，使用独立项目、测试配置及空闲端口，避免连接现有数据卷。
+
+```bash
+docker build --target runtime -t dice-keeper:local .
+DICE_IMAGE=dice-keeper:local docker compose -p dice-dev --profile runtime up -d --no-build app
+```
+
 ## 提交前
 
 - 数据库变更请新增顺序迁移，保留已发布 SQL 文件及校验值。

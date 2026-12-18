@@ -17,6 +17,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+COPY LICENSE /usr/share/doc/dice-keeper/LICENSE
 COPY --from=rust-build /tmp/dice-server /usr/local/bin/dice-server
 COPY --from=web-build /web/dist /app/frontend/dist
 COPY migrations /app/migrations
